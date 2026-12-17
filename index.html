@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Warp Speed</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:#f3ead8;color:#3a2a1a;font-family:Georgia,serif;display:flex;flex-direction:column;align-items:center;min-height:100vh}
+h1{margin:10px 0 2px;font-size:26px;letter-spacing:2px}
+.sub{font-size:12px;font-style:italic;margin-bottom:6px}
+#hud{display:flex;gap:10px;font-size:13px;flex-wrap:wrap;justify-content:center;margin:4px 0}
+#hud span{background:#fffaf0;border:1px solid #b89b72;padding:3px 7px;border-radius:4px}
+#wrap{position:relative}
+canvas{display:block;touch-action:manipulation;border:2px solid #7a5a36;border-radius:6px;background:#fffaf0}
+#foreman{min-height:36px;max-width:380px;text-align:center;font-size:13px;margin:6px 8px;font-style:italic}
+#btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:390px}
+button{font-family:Georgia,serif;font-size:15px;padding:10px 12px;border:2px solid #7a5a36;background:#e9d3a8;color:#3a2a1a;border-radius:6px}
+button:active{background:#d4b67c}
+#throw{background:#c9e2b8;font-weight:bold;min-width:120px}
+#overlay{position:fixed;inset:0;background:rgba(243,234,216,.96);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:5}
+#overlay p{max-width:360px;font-size:15px;line-height:1.4}
+#overlay.hide{display:none}
+footer{margin-top:auto;padding:14px 8px;font-size:12px;text-align:center;border-top:1px solid #b89b72;width:100%}
+footer button{font-size:12px;padding:4px 10px;margin-top:6px}
+</style>
+</head>
+<body>
+<h1>WARP SPEED</h1>
+<div class="sub">A Jacquard loom simulator. Est. 1804. Unionized never.</div>
+<div id="hud"><span id="hOrder">Order 1</span><span id="hRow">Row 0/12</span><span id="hTime">90s</span><span id="hPay">Wages 0p</span><span id="hBest">Best 0p</span></div>
+<div id="wrap"><canvas id="c"></canvas></div>
+<div id="foreman"></div>
+<div id="btns">
+<button id="clear">Clear hooks</button>
+<button id="repeat">Repeat card</button>
+<button id="twill">Twill shift</button>
+<button id="invert">Flip card</button>
+<button id="throw">THROW SHUTTLE</button>
+</div>
+<div id="overlay">
+<h2 id="oTitle">WARP SPEED</h2>
+<p id="oText">Tap the hooks on top to lift warp threads. Lifted threads show their color on the cloth, lowered ones get covered by the weft. Match the customer order on the right, row by row, then throw the shuttle. The punch card buttons copy, shift or flip the last row so you can weave like a machine instead of a peasant. Defects come out of your wages, as is tradition.</p>
+<button id="start">Clock in</button>
+</div>
+<footer>
+<div>Official export of Pajamastan. Mohave Technology Group.</div>
+<button id="donate">Donate one money</button>
+<div style="margin-top:4px;font-style:italic">One money buys the weaver a crust of bread. Two buys the crust a friend.</div>
+</footer>
+<script>
+const N=12, ROWS=12, ORDER_TIME=90;
+const cv=document.getElementById('c'), ctx=cv.getContext('2d');
+const W=Math.min(390,window.innerWidth-12);
+const cell=Math.floor((W-24)/(N*2+1.5));
+const gridW=cell*N, gap=Math.floor(cell*1.5), left=Math.floor((W-gridW*2-gap)/2);
+const hookH=cell*1.6, shedH=cell*3.2, TOP=8;
+const clothTop=TOP+hookH+shedH+12;
+const H=clothTop+cell*ROWS+30;
+const dpr=window.devicePixelRatio||1;
+cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px'; ctx.scale(dpr,dpr);
+
+const WARP='#2e5e8c', WEFT='#d9a441';
+const patterns=[
+ ['Plain weave, for a vicar who fears joy',(r,c)=>(r+c)%2==0],
+ ['Pinstripes, for a banker',(r,c)=>c%3==0],
+ ['Twill, for denim nobody has invented yet',(r,c)=>((c-r)%4+4)%4<2],
+ ['Checkerboard, for a chess-obsessed duke',(r,c)=>((r>>1)+(c>>1))%2==0],
+ ['Diamond, for a lady with too many diamonds',(r,c)=>{const a=Math.abs(r-5.5),b=Math.abs(c-5.5);return Math.abs(a+b-5)<1.2}],
+ ['Herringbone, for a fish enthusiast',(r,c)=>{const k=(c<6)?(c+r):(c-r);return ((k%4)+4)%4<2}],
+ ['Big X, for a pirate with a treasure map',(r,c)=>r==c||r==N-1-c||r==c+1||r+1==N-1-c],
+ ['Smiley, for the first emoji in recorded history',(r,c)=>{const dx=c-5.5,dy=r-5.5,d=Math.hypot(dx,dy);return (d>4.6&&d<5.8)||((r==3||r==4)&&(c==3||c==8))||(r==8&&c>2&&c<9)||(r==7&&(c==2||c==9))}],
+];
+const lines={
+ start:['The foreman cracks his knuckles. The loom cracks its everything.','Whistle blows. Lungs fill with lint. Lovely day for it.'],
+ good:['Clean row. The foreman nods, which costs him nothing.','Flawless. The mill owner buys a third yacht.','Nice. Somewhere a Luddite sheds a single tear.','Perfect row. Your reward is the next row.'],
+ bad:['Defect! Docked a penny. The penny goes to the foreman\'s mustache fund.','That row is wrong. The customer will notice. Customers always notice.','Wonky. Sell it as "artisanal" and charge double.'],
+ done:['Order shipped. The customer complained anyway.','Bolt finished. It will be a curtain for 80 years and then a rag for 40.'],
+ late:['Out of time. The foreman finishes the bolt himself and takes all the credit.'],
+ luddite:['A Luddite threw a shoe into the works! Hooks scrambled.','Sabotage! A wooden clog lands in the loom. That is where the word comes from. Allegedly.']
+};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+let hooks=new Array(N).fill(false), woven=[], target=null, row=0, order=0, pay=0, timeLeft=ORDER_TIME, lastCard, running=false, shuttleX=-1, shuttleT=0, tick=null, best=0;
+try{best=+localStorage.getItem('warpBest')||0}catch(e){}
+
+function say(t){document.getElementById('foreman').textContent=t}
+function hud(){
+ document.getElementById('hOrder').textContent='Order '+(order+1);
+ document.getElementById('hRow').textContent='Row '+row+'/'+ROWS;
+ document.getElementById('hTime').textContent=timeLeft+'s';
+ document.getElementById('hPay').textContent='Wages '+pay+'p';
+ document.getElementById('hBest').textContent='Best '+best+'p';
+}
+function newOrder(){
+ const p=patterns[order%patterns.length];
+ target=[];for(let r=0;r<ROWS;r++){target.push([]);for(let c=0;c<N;c++)target[r].push(!!p[1](r,c))}
+ woven=[];row=0;hooks=new Array(N).fill(false);lastCard=null;timeLeft=ORDER_TIME;
+ say('New order: '+p[0]+'.');hud();
+}
+function startGame(){order=0;pay=0;running=true;newOrder();say(pick(lines.start)+' First order: '+patterns[0][0]+'.');
+ clearInterval(tick);tick=setInterval(()=>{if(!running)return;timeLeft--;
+  if(Math.random()<0.012&&row>0){for(let i=0;i<3;i++){const k=Math.floor(Math.random()*N);hooks[k]=!hooks[k]}say(pick(lines.luddite))}
+  if(timeLeft<=0){running=false;endGame(pick(lines.late))}hud()},1000);
+ document.getElementById('overlay').classList.add('hide');
+}
+function endGame(msg){clearInterval(tick);
+ if(pay>best){best=pay;try{localStorage.setItem('warpBest',best)}catch(e){}}
+ document.getElementById('oTitle').textContent='Shift over';
+ document.getElementById('oText').textContent=msg+' You finished '+order+' order'+(order==1?'':'s')+' and earned '+pay+' pence, which in 1804 buys roughly one turnip and a stern look. Best shift: '+best+'p.';
+ document.getElementById('start').textContent='Clock in again';
+ document.getElementById('overlay').classList.remove('hide');hud();
+}
+function throwShuttle(){
+ if(!running||shuttleX>=0||row>=ROWS)return;
+ shuttleX=0;shuttleT=performance.now();
+}
+function landRow(){
+ const r=hooks.slice();woven.push(r);lastCard=r.slice();
+ let ok=0;for(let c=0;c<N;c++)if(r[c]==target[row][c])ok++;
+ const defects=N-ok;
+ if(defects==0){pay+=N+3;say(pick(lines.good)+' +'+(N+3)+'p')}
+ else{pay=Math.max(0,pay+ok-defects*2);say(pick(lines.bad)+' '+defects+' defect'+(defects>1?'s':'')+'.')}
+ row++;
+ if(row>=ROWS){pay+=timeLeft;order++;say(pick(lines.done)+' Speed bonus '+timeLeft+'p.');
+  if(order>=patterns.length*2){running=false;endGame('You wove every order twice. The mill replaces you with a steam engine out of spite.');}
+  else setTimeout(()=>{if(running)newOrder()},1400);}
+ hud();
+}
+cv.addEventListener('pointerdown',e=>{
+ if(!running)return;const b=cv.getBoundingClientRect();const x=e.clientX-b.left,y=e.clientY-b.top;
+ if(y<TOP+hookH+shedH&&x>=left&&x<left+gridW){const c=Math.floor((x-left)/cell);hooks[c]=!hooks[c]}
+});
+document.getElementById('throw').onclick=throwShuttle;
+document.getElementById('clear').onclick=()=>{if(hooks)hooks.fill(false)};
+document.getElementById('repeat').onclick=()=>{if(lastCard)hooks=lastCard.slice()};
+document.getElementById('twill').onclick=()=>{if(hooks)hooks=hooks.map((_,i)=>hooks[(i+N-1)%N])};
+document.getElementById('invert').onclick=()=>{if(hooks)hooks=hooks.map(v=>!v)};
+document.getElementById('start').onclick=startGame;
+document.getElementById('donate').onclick=()=>{location.href='x'};
+
+function drawCloth(x0,grid,rowsShown,ghostRow){
+ ctx.fillStyle='#efe2c4';ctx.fillRect(x0,clothTop,gridW,cell*ROWS);
+ for(let r=0;r<ROWS;r++)for(let c=0;c<N;c++){
+  const y=clothTop+(ROWS-1-r)*cell,x=x0+c*cell;
+  if(r<rowsShown){const up=grid[r][c];
+   ctx.fillStyle=up?WARP:WEFT;ctx.fillRect(x+1,y+1,cell-2,cell-2);
+   ctx.fillStyle='rgba(255,255,255,.25)';
+   if(up)ctx.fillRect(x+cell*0.3,y+1,cell*0.15,cell-2);else ctx.fillRect(x+1,y+cell*0.3,cell-2,cell*0.15);
+  }else if(ghostRow===r){ctx.strokeStyle='#7a5a36';ctx.setLineDash([3,3]);ctx.strokeRect(x0+.5,y+.5,gridW-1,cell-1);ctx.setLineDash([])}
+ }
+ ctx.strokeStyle='#7a5a36';ctx.lineWidth=1;ctx.strokeRect(x0+.5,clothTop+.5,gridW-1,cell*ROWS-1);
+}
+function draw(now){
+ ctx.clearRect(0,0,W,H);
+ if(!target){requestAnimationFrame(draw);return}
+ // hooks and warp threads
+ for(let c=0;c<N;c++){
+  const x=left+c*cell+cell/2,up=hooks[c];
+  ctx.fillStyle=up?'#3a2a1a':'#cdb48a';ctx.fillRect(x-cell*0.35,TOP,cell*0.7,hookH*0.6);
+  ctx.strokeStyle=up?WARP:'#8fa9c4';ctx.lineWidth=Math.max(2,cell*0.18);
+  ctx.beginPath();ctx.moveTo(x,TOP+hookH*0.6);ctx.lineTo(x,up?TOP+hookH+shedH*0.25:TOP+hookH+shedH*0.75);ctx.lineTo(x,clothTop);ctx.stroke();
+  // target hint for current row
+  if(row<ROWS){ctx.fillStyle=target[row][c]?WARP:WEFT;ctx.fillRect(x-cell*0.2,TOP+hookH*0.65,cell*0.4,cell*0.3)}
+ }
+ // shuttle
+ if(shuttleX>=0){const t=(now-shuttleT)/450;shuttleX=t;
+  const sx=left-cell+t*(gridW+cell*2),sy=TOP+hookH+shedH*0.5;
+  ctx.strokeStyle=WEFT;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(left-cell,sy);ctx.lineTo(sx,sy);ctx.stroke();
+  ctx.fillStyle='#6b3f1d';ctx.beginPath();ctx.ellipse(sx,sy,cell*0.9,cell*0.3,0,0,Math.PI*2);ctx.fill();
+  if(t>=1){shuttleX=-1;landRow()}}
+ // reed / beater
+ ctx.fillStyle='#7a5a36';ctx.fillRect(left-4,clothTop-8,gridW+8,4);
+ drawCloth(left,woven,woven.length,row<ROWS?row:-1);
+ drawCloth(left+gridW+gap,target,ROWS,null);
+ if(row<ROWS){const y=clothTop+(ROWS-1-row)*cell;ctx.strokeStyle='#c0392b';ctx.lineWidth=2;ctx.strokeRect(left+gridW+gap+1,y+1,gridW-2,cell-2)}
+ ctx.fillStyle='#3a2a1a';ctx.font='12px Georgia';ctx.textAlign='center';
+ ctx.fillText('Your cloth',left+gridW/2,clothTop+cell*ROWS+16);
+ ctx.fillText('Customer order',left+gridW*1.5+gap,clothTop+cell*ROWS+16);
+ requestAnimationFrame(draw);
+}
+target=null;requestAnimationFrame(draw);hud();
+</script>
+</body>
+</html>
